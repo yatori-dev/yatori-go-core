@@ -104,11 +104,19 @@ func (cache *HqkjUserCache) PullWorkStartApi(workId, courseId, paperId, classId 
 }
 
 // PullExamStartApi 开始考试（yee_course_student_exam_start），返回题面 data.examTopics[] 与整卷 recordId。
-func (cache *HqkjUserCache) PullExamStartApi(examId, courseId, paperId, classId string, retry int, lastErr error) (string, error) {
+func (cache *HqkjUserCache) PullExamStartApi(examId, courseId, paperId, classId, createUserId, random, randData, randNumber string, retry int, lastErr error) (string, error) {
+	// exam_start 必须带 exam_detail 里的 createUserId / random / randData / randNumber，
+	// 否则平台返回 200 但不给题（examTopics 为空），后续会被误判成“未拉到客观题”。
+	if createUserId == "" {
+		createUserId = cache.UserId
+	}
+	if randData == "" {
+		randData = "{}"
+	}
 	reqUrl := cache.PreUrl + "/api/user/yee_course_student_exam_start?schoolId=" + cache.SchoolId +
 		"&studentId=" + cache.UserId + "&courseId=" + courseId + "&examId=" + examId +
-		"&platform=pc&createUserId=" + cache.UserId + "&state=1&classId=" + classId + "&paperId=" + paperId +
-		"&random=&randData=%257B%257D&randNumber="
+		"&platform=pc&createUserId=" + createUserId + "&state=1&classId=" + classId + "&paperId=" + paperId +
+		"&random=" + random + "&randData=" + url.QueryEscape(randData) + "&randNumber=" + randNumber
 	return cache.hqkjRequestWithRetry("GET", reqUrl, "", "", retry, lastErr)
 }
 

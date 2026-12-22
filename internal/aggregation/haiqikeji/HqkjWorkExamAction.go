@@ -257,12 +257,25 @@ func answerQuiz(cache *hqkjApi.HqkjUserCache, course HqkjCourse, node HqkjNode, 
 	}
 	records := parseDetailRecords(detailResult)
 	var paperId, classId string
+	var examCreateUserId, examRandom, examRandData, examRandNumber string
 	for _, r := range records {
 		if classId == "" {
 			classId = r.ClassId
 		}
 		if paperId == "" {
 			paperId = r.PaperId
+		}
+		if examCreateUserId == "" {
+			examCreateUserId = r.CreateUserId
+		}
+		if examRandom == "" {
+			examRandom = r.Random
+		}
+		if examRandData == "" {
+			examRandData = r.RandData
+		}
+		if examRandNumber == "" {
+			examRandNumber = r.RandNumber
 		}
 	}
 	// 第二步：拉题。统一走 work_start / exam_start（正常作答流程：它会创建可写作答会话并返回 recordId）。
@@ -271,7 +284,7 @@ func answerQuiz(cache *hqkjApi.HqkjUserCache, course HqkjCourse, node HqkjNode, 
 	if startPaperId == "" {
 		startPaperId = "0"
 	}
-	rawResp, err := pullStartApi(cache, kind, quiz.Id, course.Id, startPaperId, classId)
+	rawResp, err := pullStartApi(cache, kind, quiz.Id, course.Id, startPaperId, classId, examCreateUserId, examRandom, examRandData, examRandNumber)
 	if err != nil {
 		lg.Print(lg.INFO, fmt.Sprintf("[%s]", setting.AccountType), "[", lg.Green, setting.Account, lg.Default, "] ", lg.BoldRed, "拉取题目失败：", err.Error())
 		res.Message = "拉取题目失败：" + err.Error()
@@ -831,21 +844,25 @@ func pullDetailApi(cache *hqkjApi.HqkjUserCache, kind, quizId, courseId, title s
 
 // pullStartApi 调海旗「开始作业/考试」接口正式拉题（work_start / exam_start）。
 // paperId=0 的老式作业也显式传 "0"（传空会被拒"缺少必要参数: paperId"）。
-func pullStartApi(cache *hqkjApi.HqkjUserCache, kind, quizId, courseId, paperId, classId string) (string, error) {
+func pullStartApi(cache *hqkjApi.HqkjUserCache, kind, quizId, courseId, paperId, classId, createUserId, random, randData, randNumber string) (string, error) {
 	if kind == "work" {
 		return cache.PullWorkStartApi(quizId, courseId, paperId, classId, 10, nil)
 	}
-	return cache.PullExamStartApi(quizId, courseId, paperId, classId, 10, nil)
+	return cache.PullExamStartApi(quizId, courseId, paperId, classId, createUserId, random, randData, randNumber, 10, nil)
 }
 
 // hqkjRecord work_detail/exam_detail 里的一条答题记录。
 type hqkjRecord struct {
-	Id        string // 记录 id（paperId=0 的老式作业用它走 consult_list 拉题）
-	PaperId   string // 固定试卷 id（>0 时走 work_start 拉题）
-	ClassId   string // 班级 id（work_start 必填）
-	StartTime string // 开始时间（格式 "2026-06-14 00:00:00"）
-	EndTime   string // 截止时间（格式 "2026-06-21 23:55:55"）
-	Frequency int    // 已作答次数（从 exam_list 的 frequency 继承，detail 里无此字段）
+	Id           string // 记录 id（paperId=0 的老式作业用它走 consult_list 拉题）
+	PaperId      string // 固定试卷 id（>0 时走 work_start 拉题）
+	ClassId      string // 班级 id（work_start 必填）
+	CreateUserId string // 创建人（老师）id，exam_start 必填
+	Random       string // 抽题标识（exam_detail 的 random 字段）
+	RandData     string // 抽题配置（exam_detail 的 randData，JSON 字符串）
+	RandNumber   string // 抽题数量（exam_detail 的 randNumber）
+	StartTime    string // 开始时间（格式 "2026-06-14 00:00:00"）
+	EndTime      string // 截止时间（格式 "2026-06-21 23:55:55"）
+	Frequency    int    // 已作答次数（从 exam_list 的 frequency 继承，detail 里无此字段）
 }
 
 // parseDetailRecords 解析 work_detail/exam_detail 的记录列表（id / paperId>0 / classId>0）。
@@ -876,6 +893,20 @@ func parseDetailRecords(jsonStr string) []hqkjRecord {
 			}
 			if v, ok := m["endTime"].(string); ok {
 				r.EndTime = v
+			}
+			if v, ok := m["createUserId"].(float64); ok && int(v) > 0 {
+				r.CreateUserId = strconv.Itoa(int(v))
+			}
+			if v, ok := m["random"].(float64); ok {
+				r.Random = strconv.Itoa(int(v))
+			}
+			if v, ok := m["randData"]; ok && v != nil {
+				if b, err := json.Marshal(v); err == nil {
+					r.RandData = string(b)
+				}
+			}
+			if v, ok := m["randNumber"].(float64); ok {
+				r.RandNumber = strconv.Itoa(int(v))
 			}
 			if r.Id != "" {
 				recs = append(recs, r)
